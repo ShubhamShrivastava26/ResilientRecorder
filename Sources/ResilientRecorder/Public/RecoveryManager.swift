@@ -53,8 +53,9 @@ public struct RecoveryManager: Sendable {
     /// Sessions that were still recording when the app last stopped, oldest first.
     ///
     /// Before returning, each session's folder is tidied: a chunk that finished writing but
-    /// missed the manifest is added back, and the unfinished chunk the crash interrupted is
-    /// deleted, because an unfinished `.m4a` can't be played.
+    /// missed the manifest is added back, the unfinished chunk the crash interrupted is
+    /// deleted, because an unfinished `.m4a` can't be played, and a chunk whose file no longer
+    /// matches its checksum is dropped.
     public func incompleteSessions() async throws -> [RecordingSession] {
         let layout = try StorageLayout.resolve(storageDirectory)
         guard fileSystem.fileExists(at: layout.sessionsDirectory) else { return [] }
@@ -128,10 +129,18 @@ public struct RecoveryManager: Sendable {
             try? fileSystem.removeItem(at: directory.appending(path: StorageLayout.manifestTemporaryFileName))
         }
 
-        // Chunks the manifest lists but whose files are gone.
-        let listed = manifest.chunks.filter { names.contains($0.fileName) }
-        if listed.count != manifest.chunks.count {
-            manifest.chunks = listed
+        // Chunks the manifest lists whose files are gone or damaged.
+        let intact = manifest.chunks.filter { record in
+            let url = directory.appending(path: record.fileName)
+            guard names.contains(record.fileName) else { return false }
+            guard (try? Checksum.sha256(of: url, fileSystem: fileSystem)) == record.sha256 else {
+                try? fileSystem.removeItem(at: url)
+                return false
+            }
+            return true
+        }
+        if intact.count != manifest.chunks.count {
+            manifest.chunks = intact
             changed = true
         }
 
@@ -159,12 +168,14 @@ public struct RecoveryManager: Sendable {
             if isPartial {
                 try fileSystem.moveItem(at: url, to: directory.appending(path: fileName))
             }
-            let size = (try? fileSystem.sizeOfItem(at: directory.appending(path: fileName))) ?? 0
+            let finalURL = directory.appending(path: fileName)
+            let size = (try? fileSystem.sizeOfItem(at: finalURL)) ?? 0
             manifest.chunks.append(ChunkRecord(
                 index: index,
                 fileName: fileName,
                 duration: duration,
                 byteCount: size,
+                sha256: try Checksum.sha256(of: finalURL, fileSystem: fileSystem),
                 createdAt: now()
             ))
             adoptedIndices.insert(index)

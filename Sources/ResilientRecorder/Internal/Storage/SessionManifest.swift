@@ -12,10 +12,15 @@ struct SessionManifest: Codable, Sendable, Equatable {
     /// The format chunks are written in. `sampleRate` is filled in when capture first starts.
     var format: AudioFormat
     var chunkDuration: TimeInterval
+    var metadata: [String: String] = [:]
     var chunks: [ChunkRecord]
 
     var duration: TimeInterval {
         chunks.reduce(0) { $0 + $1.duration }
+    }
+
+    var byteCount: Int64 {
+        chunks.reduce(0) { $0 + $1.byteCount }
     }
 
     var nextChunkIndex: Int {
@@ -40,6 +45,7 @@ struct SessionManifest: Codable, Sendable, Equatable {
             status: status,
             format: format,
             directory: directory,
+            metadata: metadata,
             chunks: resolved
         )
     }
@@ -50,6 +56,7 @@ struct ChunkRecord: Codable, Sendable, Equatable {
     var fileName: String
     var duration: TimeInterval
     var byteCount: Int64
+    var sha256: String
     var createdAt: Date
 
     func chunk(sessionID: RecordingSession.ID, directory: URL, startOffset: TimeInterval) -> Chunk {
@@ -59,6 +66,7 @@ struct ChunkRecord: Codable, Sendable, Equatable {
             duration: duration,
             startOffset: startOffset,
             byteCount: byteCount,
+            sha256: sha256,
             createdAt: createdAt
         )
     }

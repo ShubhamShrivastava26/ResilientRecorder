@@ -12,6 +12,7 @@ struct PendingUpload: Codable, Sendable, Equatable {
     var duration: TimeInterval
     var startOffset: TimeInterval
     var byteCount: Int64
+    var sha256: String
     var createdAt: Date
     var failures: Int = 0
 
@@ -24,6 +25,7 @@ struct PendingUpload: Codable, Sendable, Equatable {
         duration = chunk.duration
         startOffset = chunk.startOffset
         byteCount = chunk.byteCount
+        sha256 = chunk.sha256
         createdAt = chunk.createdAt
     }
 
@@ -34,6 +36,7 @@ struct PendingUpload: Codable, Sendable, Equatable {
             duration: duration,
             startOffset: startOffset,
             byteCount: byteCount,
+            sha256: sha256,
             createdAt: createdAt
         )
     }
