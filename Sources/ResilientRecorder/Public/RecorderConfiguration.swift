@@ -40,7 +40,7 @@ public struct RecorderConfiguration: Sendable, Equatable {
     /// Whether the recorder configures and activates the shared `AVAudioSession` on iOS.
     ///
     /// Set this to `false` if your app sets the category, mode and options itself. The
-    /// session must allow recording before you call ``ResilientRecorder/start()``.
+    /// session must allow recording before you call ``ResilientRecorder/start(metadata:)``.
     public var managesAudioSession: Bool
 
     /// Free disk space, in bytes, the recorder keeps in reserve, or `nil` for no check.

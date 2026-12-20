@@ -12,8 +12,12 @@ public struct SessionExporter: Sendable {
     /// Writes all of the session's chunks, in order, to `destination` and returns it.
     /// An existing file at `destination` is replaced.
     ///
-    /// - Parameter progress: Called about ten times a second with a value from 0 to 1, and
-    ///   with 1 when the file is done. It may be called from any thread.
+    /// - Parameters:
+    ///   - session: The session to export. Its chunks are joined in index order.
+    ///   - destination: Where to write the `.m4a` file.
+    ///   - progress: Called about ten times a second with a value from 0 to 1, and with 1 when
+    ///     the file is done. It may be called from any thread.
+    /// - Returns: `destination`.
     @discardableResult
     public func export(
         _ session: RecordingSession,
