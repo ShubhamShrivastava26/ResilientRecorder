@@ -8,13 +8,17 @@ import Foundation
 ///     chunk-000001.m4a             finished chunks
 ///     chunk-000002.partial.m4a     the chunk being recorded
 /// ```
-struct StorageLayout: Sendable, Equatable {
-    let root: URL
+package struct StorageLayout: Sendable, Equatable {
+    package let root: URL
 
-    static let manifestFileName = "session.json"
-    static let manifestTemporaryFileName = "session.json.tmp"
+    package init(root: URL) {
+        self.root = root
+    }
 
-    static func resolve(_ directory: URL?) throws(RecorderError) -> StorageLayout {
+    package static let manifestFileName = "session.json"
+    package static let manifestTemporaryFileName = "session.json.tmp"
+
+    package static func resolve(_ directory: URL?) throws(RecorderError) -> StorageLayout {
         if let directory { return StorageLayout(root: directory) }
         do {
             let applicationSupport = try FileManager.default.url(
@@ -38,24 +42,24 @@ struct StorageLayout: Sendable, Equatable {
         }
     }
 
-    var sessionsDirectory: URL {
+    package var sessionsDirectory: URL {
         root.appending(path: "Sessions", directoryHint: .isDirectory)
     }
 
-    func directory(for id: RecordingSession.ID) -> URL {
+    package func directory(for id: RecordingSession.ID) -> URL {
         sessionsDirectory.appending(path: id.uuidString, directoryHint: .isDirectory)
     }
 
-    static func chunkFileName(index: Int) -> String {
+    package static func chunkFileName(index: Int) -> String {
         String(format: "chunk-%06d.m4a", index)
     }
 
-    static func partialChunkFileName(index: Int) -> String {
+    package static func partialChunkFileName(index: Int) -> String {
         String(format: "chunk-%06d.partial.m4a", index)
     }
 
     /// Parses a chunk file name into its index, and whether it's a partial file.
-    static func parseChunkFileName(_ name: String) -> (index: Int, isPartial: Bool)? {
+    package static func parseChunkFileName(_ name: String) -> (index: Int, isPartial: Bool)? {
         guard name.hasPrefix("chunk-") else { return nil }
         let isPartial = name.hasSuffix(".partial.m4a")
         let suffix = isPartial ? ".partial.m4a" : ".m4a"

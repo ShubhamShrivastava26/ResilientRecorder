@@ -36,6 +36,11 @@ public struct Chunk: Sendable, Hashable, Identifiable {
     public struct ID: Sendable, Hashable, Codable {
         public let sessionID: RecordingSession.ID
         public let index: Int
+
+        package init(sessionID: RecordingSession.ID, index: Int) {
+            self.sessionID = sessionID
+            self.index = index
+        }
     }
 
     public let id: ID
@@ -48,6 +53,22 @@ public struct Chunk: Sendable, Hashable, Identifiable {
     /// Size of the file, in bytes.
     public let byteCount: Int64
     public let createdAt: Date
+
+    package init(
+        id: ID,
+        fileURL: URL,
+        duration: TimeInterval,
+        startOffset: TimeInterval,
+        byteCount: Int64,
+        createdAt: Date
+    ) {
+        self.id = id
+        self.fileURL = fileURL
+        self.duration = duration
+        self.startOffset = startOffset
+        self.byteCount = byteCount
+        self.createdAt = createdAt
+    }
 
     public var sessionID: RecordingSession.ID { id.sessionID }
     /// Position of the chunk in the session, starting at 1.
