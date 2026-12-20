@@ -11,6 +11,7 @@ public enum RecorderError: Error, Sendable, Equatable {
     case audioSessionFailed(String)
     case engineFailed(String)
     case storageUnavailable(String)
+    case insufficientDiskSpace
     case writeFailed(String)
     case manifestWriteFailed(String)
     case sessionNotFound(RecordingSession.ID)
@@ -29,6 +30,7 @@ extension RecorderError: LocalizedError {
         case .audioSessionFailed(let reason): "The audio session couldn't be set up: \(reason)"
         case .engineFailed(let reason): "The audio engine failed: \(reason)"
         case .storageUnavailable(let reason): "The storage folder isn't available: \(reason)"
+        case .insufficientDiskSpace: "There isn't enough free disk space to keep recording."
         case .writeFailed(let reason): "Writing audio failed: \(reason)"
         case .manifestWriteFailed(let reason): "Saving the session manifest failed: \(reason)"
         case .sessionNotFound(let id): "No session was found with ID \(id)."

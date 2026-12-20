@@ -25,6 +25,9 @@ final class ChunkPipeline: @unchecked Sendable {
         var chunkClosed: @Sendable (ClosedChunk) -> Void
         var level: @Sendable (AudioLevel) -> Void
         var failure: @Sendable (RecorderError) -> Void
+        /// The session reached its maximum duration. The last chunk has been closed and
+        /// reported, and the pipeline takes no more audio.
+        var durationLimitReached: @Sendable () -> Void
     }
 
     let processingFormat: AVAudioFormat
@@ -33,6 +36,8 @@ final class ChunkPipeline: @unchecked Sendable {
     private let framesPerChunk: Int64
     private let framesPerLevel: Int64
     private let startOffset: TimeInterval
+    /// Frames this pipeline may take before the session hits its maximum duration.
+    private let frameLimit: Int64?
     private let writerFactory: any ChunkWriterFactory
     private let fileSystem: any FileSystem
     private let output: Output
@@ -55,6 +60,7 @@ final class ChunkPipeline: @unchecked Sendable {
         levelInterval: TimeInterval,
         firstChunkIndex: Int,
         startOffset: TimeInterval,
+        maximumDuration: TimeInterval? = nil,
         writerFactory: any ChunkWriterFactory,
         fileSystem: any FileSystem,
         output: Output
@@ -66,6 +72,9 @@ final class ChunkPipeline: @unchecked Sendable {
         self.framesPerLevel = max(1, Int64((levelInterval * processingFormat.sampleRate).rounded()))
         self.chunkIndex = firstChunkIndex
         self.startOffset = startOffset
+        self.frameLimit = maximumDuration.map {
+            max(0, Int64((($0 - startOffset) * processingFormat.sampleRate).rounded()))
+        }
         self.writerFactory = writerFactory
         self.fileSystem = fileSystem
         self.output = output
@@ -76,12 +85,19 @@ final class ChunkPipeline: @unchecked Sendable {
         var closed: ClosedChunk?
         var level: AudioLevel?
         var failure: RecorderError?
+        var limitReached = false
 
         lock.withLock {
             guard !isStopped else { return }
             do {
                 guard let converted = try convert(buffer) else { return }
                 (closed, level) = try append(converted)
+                if let frameLimit, totalFrames >= frameLimit {
+                    // Close whatever is left of the last chunk and stop taking audio.
+                    if let last = try closeCurrentChunk() { closed = last }
+                    isStopped = true
+                    limitReached = true
+                }
             } catch {
                 // Stop taking audio. Saved chunks stay; the partial file is cleaned up by
                 // recovery.
@@ -94,6 +110,7 @@ final class ChunkPipeline: @unchecked Sendable {
         if let level { output.level(level) }
         if let closed { output.chunkClosed(closed) }
         if let failure { output.failure(failure) }
+        if limitReached { output.durationLimitReached() }
     }
 
     /// Stops taking audio and closes the chunk in progress, if it has any audio.

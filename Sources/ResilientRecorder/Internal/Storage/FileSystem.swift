@@ -15,6 +15,8 @@ package protocol FileSystem: Sendable {
     func removeItem(at url: URL) throws
     func sizeOfItem(at url: URL) throws -> Int64
     func setProtection(_ protection: FileProtection, at url: URL) throws
+    /// Free space on the volume holding `url`, in bytes, or `nil` if it can't be read.
+    func availableCapacity(at url: URL) -> Int64?
 }
 
 package struct LocalFileSystem: FileSystem {
@@ -60,6 +62,17 @@ package struct LocalFileSystem: FileSystem {
     package func sizeOfItem(at url: URL) throws -> Int64 {
         let attributes = try FileManager.default.attributesOfItem(atPath: url.path(percentEncoded: false))
         return (attributes[.size] as? NSNumber)?.int64Value ?? 0
+    }
+
+    package func availableCapacity(at url: URL) -> Int64? {
+        let keys: Set<URLResourceKey> = [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey]
+        guard let values = try? url.resourceValues(forKeys: keys) else { return nil }
+        // "Important usage" counts space the system can free up, which is what matters for
+        // something the user asked for, like a recording.
+        if let important = values.volumeAvailableCapacityForImportantUsage, important > 0 {
+            return important
+        }
+        return values.volumeAvailableCapacity.map(Int64.init)
     }
 
     package func setProtection(_ protection: FileProtection, at url: URL) throws {
