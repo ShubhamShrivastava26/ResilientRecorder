@@ -3,11 +3,13 @@
 [![CI](https://github.com/ShubhamShrivastava26/ResilientRecorder/actions/workflows/ci.yml/badge.svg)](https://github.com/ShubhamShrivastava26/ResilientRecorder/actions/workflows/ci.yml)
 ![Swift 6](https://img.shields.io/badge/Swift-6-orange)
 ![Platforms](https://img.shields.io/badge/platforms-iOS%2017%20%7C%20macOS%2014-blue)
+![SwiftPM](https://img.shields.io/badge/SwiftPM-compatible-brightgreen)
 ![License](https://img.shields.io/badge/license-MIT-lightgrey)
 
-Crash-safe, chunked audio recording for iOS and macOS.
+Crash-safe, chunked audio recording for iOS and macOS. A session survives app crashes,
+memory terminations and power loss, losing at most the chunk being written.
 
-## The problem
+## Why it exists
 
 An app records an hour-long interview into one `.m4a` file. Fifty minutes in, the app crashes,
 iOS kills it to free memory, or the battery dies. The file is unplayable, because an `.m4a` only
@@ -57,9 +59,15 @@ let pending = try await RecoveryManager().incompleteSessions()
 - **SwiftUI ready**: `RecorderModel` is an `@Observable` wrapper a view can bind to.
 - **Modern Swift**: Swift 6 strict concurrency, actors, `async`/`await`, `Sendable` throughout, and no dependencies.
 
+## Requirements
+
+- iOS 17 or later, macOS 14 or later
+- Swift 6 (Xcode 16 or later)
+- No third-party dependencies
+
 ## Installation
 
-Swift Package Manager:
+Add the package with Swift Package Manager:
 
 ```swift
 dependencies: [
@@ -70,15 +78,15 @@ dependencies: [
 Then add `ResilientRecorder`, and optionally `ResilientRecorderUpload`, to your target. In
 Xcode, use **File > Add Package Dependencies** with the same URL.
 
-## Requirements
+### App configuration
 
-- iOS 17 or later, macOS 14 or later
-- Swift 6 (Xcode 16 or later)
 - `NSMicrophoneUsageDescription` in the app's Info.plist
 - On macOS, a sandboxed app needs the Audio Input capability (`com.apple.security.device.audio-input`)
 - For background recording on iOS: the **Audio** background mode (`UIBackgroundModes` → `audio`). Start recording while the app is in the foreground.
 
-## How crash safety works
+## Architecture
+
+### How crash safety works
 
 ```mermaid
 flowchart LR
@@ -148,6 +156,27 @@ without stopping (a simulated crash), and checks that recovery finds every saved
 tests use the real AAC encoder to check that chunk files play. CI runs the suite on macOS and
 the iOS Simulator.
 
+## Status and roadmap
+
+ResilientRecorder is at **0.1.0**. The public API is small and documented, but it may still
+change before 1.0 based on real-world use. Changes are recorded in the [CHANGELOG](CHANGELOG.md).
+
+Current limitations:
+
+- Chunks are recorded as AAC in `.m4a` containers. Other codecs are not supported yet.
+- iOS and macOS only. watchOS, tvOS and visionOS are not targeted.
+- Export joins chunks into a single `.m4a`; there is no streaming export.
+
+Planned for 1.0:
+
+- API review and stabilisation, informed by feedback from real apps
+- Optional lossless chunks (ALAC) alongside AAC
+
+## Contributing
+
+Issues and pull requests are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build,
+test and propose changes.
+
 ## License
 
-MIT. See [LICENSE](LICENSE).
+Released under the MIT License. See [LICENSE](LICENSE). Copyright (c) 2026 Kumar Shubham.
