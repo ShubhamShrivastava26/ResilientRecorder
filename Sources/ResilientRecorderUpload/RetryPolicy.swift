@@ -41,11 +41,18 @@ public struct RetryPolicy: Sendable, Equatable {
 
     /// The wait after `failures` failures. `random` is a value in 0...1.
     func delay(afterFailures failures: Int, random: Double) -> Duration {
+        // Work in seconds as Double: growth overflows to infinity after enough failures, and
+        // multiplying a Duration by infinity traps.
         let exponent = Double(Swift.max(failures - 1, 0))
-        let growth = pow(multiplier, exponent)
-        let uncapped = baseDelay * growth
-        let capped = uncapped > maximumDelay || !growth.isFinite ? maximumDelay : uncapped
+        let uncapped = Self.seconds(baseDelay) * pow(multiplier, exponent)
+        let cap = Self.seconds(maximumDelay)
+        let capped = uncapped.isFinite && uncapped < cap ? uncapped : cap
         let spread = 1 + jitter * (2 * min(max(random, 0), 1) - 1)
-        return capped * spread
+        return .seconds(capped * spread)
+    }
+
+    private static func seconds(_ duration: Duration) -> Double {
+        let (seconds, attoseconds) = duration.components
+        return Double(seconds) + Double(attoseconds) / 1e18
     }
 }
