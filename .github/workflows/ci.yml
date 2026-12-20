@@ -70,3 +70,49 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             | tee xcodebuild.log | grep -E "error:|warning:|✔|✘|Test run|\*\*" || true
           grep -q "\*\* TEST SUCCEEDED \*\*" xcodebuild.log
+
+  example:
+    name: Example app
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build for iOS Simulator
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Examples/ResilientRecorderExample/ResilientRecorderExample.xcodeproj \
+            -scheme ResilientRecorderExample \
+            -destination "generic/platform=iOS Simulator" \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee ios.log | grep -E "error:|warning:|\*\*" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" ios.log
+
+      - name: Build for macOS
+        run: |
+          set -o pipefail
+          xcodebuild build \
+            -project Examples/ResilientRecorderExample/ResilientRecorderExample.xcodeproj \
+            -scheme ResilientRecorderExample \
+            -destination "platform=macOS" \
+            CODE_SIGNING_ALLOWED=NO \
+            | tee macos.log | grep -E "error:|warning:|\*\*" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" macos.log
+
+  docs:
+    name: Documentation
+    runs-on: macos-15
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build DocC documentation
+        run: |
+          set -o pipefail
+          xcodebuild docbuild \
+            -scheme ResilientRecorder-Package \
+            -destination "generic/platform=macOS" \
+            -derivedDataPath .build/docs \
+            | tee docs.log | grep -E "error:|warning:|\*\*" || true
+          grep -q "\*\* BUILD SUCCEEDED \*\*" docs.log
