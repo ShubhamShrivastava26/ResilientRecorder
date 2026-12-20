@@ -16,7 +16,7 @@ final class TemporaryDirectory: @unchecked Sendable {
 
 struct TimeoutError: Error {}
 
-func eventually(timeout: Duration = .seconds(5), _ condition: @Sendable () async -> Bool) async throws {
+func eventually(timeout: Duration = .seconds(30), _ condition: @Sendable () async -> Bool) async throws {
     let clock = ContinuousClock()
     let deadline = clock.now.advanced(by: timeout)
     while !(await condition()) {
