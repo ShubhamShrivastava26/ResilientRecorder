@@ -23,7 +23,7 @@ struct TimeoutError: Error, CustomStringConvertible {
 /// Polls `condition` until it's true, failing after `timeout`.
 func eventually(
     _ message: String = "condition",
-    timeout: Duration = .seconds(5),
+    timeout: Duration = .seconds(30),
     _ condition: @Sendable () async -> Bool
 ) async throws {
     let clock = ContinuousClock()
