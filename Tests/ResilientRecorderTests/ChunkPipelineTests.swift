@@ -9,16 +9,19 @@ final class PipelineOutputLog: @unchecked Sendable {
     private var closed: [ClosedChunk] = []
     private var levelValues: [AudioLevel] = []
     private var failureValues: [RecorderError] = []
+    private var limitCount = 0
 
     var chunks: [ClosedChunk] { lock.withLock { closed } }
     var levels: [AudioLevel] { lock.withLock { levelValues } }
     var failures: [RecorderError] { lock.withLock { failureValues } }
+    var limitsReached: Int { lock.withLock { limitCount } }
 
     var output: ChunkPipeline.Output {
         ChunkPipeline.Output(
             chunkClosed: { chunk in self.lock.withLock { self.closed.append(chunk) } },
             level: { level in self.lock.withLock { self.levelValues.append(level) } },
-            failure: { error in self.lock.withLock { self.failureValues.append(error) } }
+            failure: { error in self.lock.withLock { self.failureValues.append(error) } },
+            durationLimitReached: { self.lock.withLock { self.limitCount += 1 } }
         )
     }
 }

@@ -183,6 +183,16 @@ final class FlakyFileSystem: FileSystem, @unchecked Sendable {
     private let base = LocalFileSystem()
     private let lock = NSLock()
     private var failure: Failure?
+    private var capacity: Int64?
+
+    /// Pretends the disk has this much free space. `nil` uses the real value.
+    func setAvailableCapacity(_ bytes: Int64?) {
+        lock.withLock { capacity = bytes }
+    }
+
+    func availableCapacity(at url: URL) -> Int64? {
+        lock.withLock { capacity } ?? base.availableCapacity(at: url)
+    }
 
     func failNext(_ failure: Failure?) {
         lock.withLock { self.failure = failure }

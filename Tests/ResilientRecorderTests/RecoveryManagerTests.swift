@@ -176,11 +176,13 @@ struct CrashScenario {
         var records: [ChunkRecord] = []
         for index in stride(from: 1, through: listedChunks, by: 1) {
             try writeChunk(index: index, seconds: 1)
+            let fileName = StorageLayout.chunkFileName(index: index)
             records.append(ChunkRecord(
                 index: index,
-                fileName: StorageLayout.chunkFileName(index: index),
+                fileName: fileName,
                 duration: 1,
                 byteCount: 10,
+                sha256: try Checksum.sha256(of: directory.appending(path: fileName), fileSystem: LocalFileSystem()),
                 createdAt: Date()
             ))
         }

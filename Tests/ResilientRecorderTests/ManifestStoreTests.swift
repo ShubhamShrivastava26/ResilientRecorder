@@ -21,6 +21,7 @@ struct ManifestStoreTests {
                     fileName: StorageLayout.chunkFileName(index: offset + 1),
                     duration: 10,
                     byteCount: 80_000,
+                    sha256: String(repeating: "a", count: 64),
                     createdAt: date
                 )
             }
