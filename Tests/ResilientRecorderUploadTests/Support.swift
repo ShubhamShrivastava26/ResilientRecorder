@@ -159,6 +159,7 @@ struct UploadHarness {
             duration: 10,
             startOffset: Double(index - 1) * 10,
             byteCount: 7,
+            sha256: String(repeating: "0", count: 64),
             createdAt: Date(timeIntervalSince1970: 1_766_000_000)
         )
     }

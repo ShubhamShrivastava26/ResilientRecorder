@@ -13,6 +13,9 @@ public enum RecorderEvent: Sendable, Equatable {
     case resumed
     /// The audio input changed, for example AirPods were connected or removed.
     case routeChanged(RouteChange)
+    /// The session reached ``RecorderConfiguration/maximumDuration`` or
+    /// ``RecorderConfiguration/maximumSize``. `.stopped` follows.
+    case limitReached(RecordingLimit)
     /// The session ended and its manifest is marked finished.
     case stopped(RecordingSession)
     /// Something went wrong. Chunks saved before the error stay on disk.
@@ -35,6 +38,12 @@ public enum RouteChange: Sendable, Equatable {
     case oldDeviceUnavailable
     /// The audio hardware changed in some other way.
     case configurationChanged
+}
+
+/// A session limit set in ``RecorderConfiguration``.
+public enum RecordingLimit: Sendable, Equatable {
+    case duration
+    case size
 }
 
 /// What a ``ResilientRecorder`` is doing.

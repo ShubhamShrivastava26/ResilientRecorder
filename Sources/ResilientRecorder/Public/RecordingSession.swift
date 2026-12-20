@@ -22,6 +22,8 @@ public struct RecordingSession: Sendable, Hashable, Identifiable {
     public let format: AudioFormat
     /// The folder holding the session's chunk files and manifest.
     public let directory: URL
+    /// The values passed to ``ResilientRecorder/start(metadata:)``, such as a title or tags.
+    public let metadata: [String: String]
     /// Saved chunks, in recording order.
     public let chunks: [Chunk]
 
@@ -52,6 +54,9 @@ public struct Chunk: Sendable, Hashable, Identifiable {
     public let startOffset: TimeInterval
     /// Size of the file, in bytes.
     public let byteCount: Int64
+    /// SHA-256 of the file, as lowercase hex. Recovery uses it to spot damaged files, and an
+    /// uploader can send it so the server can verify what it received.
+    public let sha256: String
     public let createdAt: Date
 
     package init(
@@ -60,6 +65,7 @@ public struct Chunk: Sendable, Hashable, Identifiable {
         duration: TimeInterval,
         startOffset: TimeInterval,
         byteCount: Int64,
+        sha256: String,
         createdAt: Date
     ) {
         self.id = id
@@ -67,6 +73,7 @@ public struct Chunk: Sendable, Hashable, Identifiable {
         self.duration = duration
         self.startOffset = startOffset
         self.byteCount = byteCount
+        self.sha256 = sha256
         self.createdAt = createdAt
     }
 

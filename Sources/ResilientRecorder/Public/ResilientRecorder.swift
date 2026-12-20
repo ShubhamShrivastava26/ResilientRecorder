@@ -39,6 +39,9 @@ public actor ResilientRecorder {
     /// Bumped each time capture starts, so a hardware-change callback from an old capture is
     /// ignored.
     private var captureGeneration = 0
+    /// Set once a limit, a failure or low disk space has asked the session to stop, so the
+    /// request isn't repeated for chunks saved in the meantime.
+    private var stopRequested = false
 
     public init(configuration: RecorderConfiguration = RecorderConfiguration()) {
         self.init(configuration: configuration, environment: .live())
@@ -76,12 +79,16 @@ public actor ResilientRecorder {
     /// Starts a new session and returns its ID.
     ///
     /// Asks for microphone access first if the user hasn't decided yet.
+    ///
+    /// - Parameter metadata: Values saved with the session, such as a title, tags or a user
+    ///   ID for uploads. They come back in ``RecordingSession/metadata``, also after recovery.
     @discardableResult
-    public func start() async throws -> RecordingSession.ID {
+    public func start(metadata: [String: String] = [:]) async throws -> RecordingSession.ID {
         guard state == .idle, !isTransitioning else { throw RecorderError.alreadyRecording }
         try configuration.validate()
         isTransitioning = true
         defer { isTransitioning = false }
+        stopRequested = false
 
         guard await environment.permission.request() else {
             throw RecorderError.microphonePermissionDenied
@@ -91,6 +98,14 @@ public actor ResilientRecorder {
         let id = RecordingSession.ID()
         let directory = layout.directory(for: id)
         let fileSystem = environment.fileSystem
+        do {
+            try fileSystem.createDirectory(at: layout.sessionsDirectory)
+        } catch {
+            throw RecorderError.storageUnavailable(error.localizedDescription)
+        }
+        guard hasEnoughDiskSpace(at: layout.sessionsDirectory) else {
+            throw RecorderError.insufficientDiskSpace
+        }
         do {
             try fileSystem.createDirectory(at: directory)
         } catch {
@@ -106,6 +121,7 @@ public actor ResilientRecorder {
             status: .recording,
             format: configuration.audioFormat,
             chunkDuration: configuration.chunkDuration,
+            metadata: metadata,
             chunks: []
         )
 
@@ -214,12 +230,14 @@ public actor ResilientRecorder {
             levelInterval: configuration.levelUpdateInterval,
             firstChunkIndex: recording.manifest.nextChunkIndex,
             startOffset: recording.manifest.duration,
+            maximumDuration: configuration.maximumDuration,
             writerFactory: environment.writerFactory,
             fileSystem: environment.fileSystem,
             output: ChunkPipeline.Output(
                 chunkClosed: { continuation.yield(.chunkClosed($0)) },
                 level: { levelHub.yield($0) },
-                failure: { continuation.yield(.failure($0)) }
+                failure: { continuation.yield(.failure($0)) },
+                durationLimitReached: { continuation.yield(.limitReached(.duration)) }
             )
         )
 
@@ -378,22 +396,49 @@ public actor ResilientRecorder {
             record(chunk)
         case .failure(let error):
             eventHub.yield(.error(error))
-            // Stop outside this handler: stopping waits for the event consumer to drain, and
-            // this handler runs inside it.
-            Task { [weak self] in
-                _ = try? await self?.stop()
-            }
+            stopSoon()
+        case .limitReached(let limit):
+            guard !stopRequested else { return }
+            eventHub.yield(.limitReached(limit))
+            stopSoon()
         }
     }
 
-    /// Adds a closed chunk to the manifest, saves it and announces it.
+    /// Stops outside the current handler: stopping waits for the pipeline event consumer to
+    /// drain, and pipeline events are handled inside it.
+    private func stopSoon() {
+        guard !stopRequested else { return }
+        stopRequested = true
+        Task { [weak self] in
+            _ = try? await self?.stop()
+        }
+    }
+
+    private func hasEnoughDiskSpace(at url: URL) -> Bool {
+        guard let minimum = configuration.minimumFreeDiskSpace,
+              let available = environment.fileSystem.availableCapacity(at: url)
+        else { return true }
+        return available >= minimum
+    }
+
+    /// Adds a closed chunk to the manifest, saves it and announces it, then checks the
+    /// session's size limit and free disk space.
     private func record(_ closed: ClosedChunk) {
         guard var recording = active else { return }
+        let fileURL = recording.directory.appending(path: closed.fileName)
+        let sha256: String
+        do {
+            sha256 = try Checksum.sha256(of: fileURL, fileSystem: environment.fileSystem)
+        } catch {
+            eventHub.yield(.error(.writeFailed("Couldn't read back \(closed.fileName): \(error.localizedDescription)")))
+            return
+        }
         let record = ChunkRecord(
             index: closed.index,
             fileName: closed.fileName,
             duration: closed.duration,
             byteCount: closed.byteCount,
+            sha256: sha256,
             createdAt: environment.now()
         )
         let startOffset = recording.manifest.duration
@@ -417,6 +462,17 @@ public actor ResilientRecorder {
             startOffset: startOffset
         )
         eventHub.yield(.chunkSaved(chunk))
+
+        // Only while capturing: the last chunk of a pause or stop needs no further checks.
+        guard recording.capture != nil else { return }
+        guard !stopRequested else { return }
+        if let maximumSize = configuration.maximumSize, recording.manifest.byteCount >= maximumSize {
+            eventHub.yield(.limitReached(.size))
+            stopSoon()
+        } else if !hasEnoughDiskSpace(at: recording.directory) {
+            eventHub.yield(.error(.insufficientDiskSpace))
+            stopSoon()
+        }
     }
 
     private func writeManifest(_ manifest: SessionManifest, in directory: URL) throws {
@@ -431,6 +487,7 @@ public actor ResilientRecorder {
 private enum PipelineEvent: Sendable {
     case chunkClosed(ClosedChunk)
     case failure(RecorderError)
+    case limitReached(RecordingLimit)
 }
 
 /// The session being recorded, and the capture feeding it while not paused.

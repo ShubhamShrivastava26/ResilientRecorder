@@ -93,7 +93,8 @@ struct RecorderHarness {
         writerFactory: any ChunkWriterFactory = FakeChunkWriterFactory(),
         fileSystem: any FileSystem = LocalFileSystem(),
         permissionGranted: Bool = true,
-        resumesAfterInterruption: Bool = true
+        resumesAfterInterruption: Bool = true,
+        configure: (inout RecorderConfiguration) -> Void = { _ in }
     ) {
         let directory = TemporaryDirectory()
         let audioSession = FakeAudioSession()
@@ -103,12 +104,13 @@ struct RecorderHarness {
         self.audioSession = audioSession
         self.fileSystem = fileSystem
         self.registry = registry
-        let configuration = RecorderConfiguration(
+        var configuration = RecorderConfiguration(
             chunkDuration: chunkDuration,
             audioFormat: audioFormat,
             storageDirectory: directory.url,
             resumesAfterInterruption: resumesAfterInterruption
         )
+        configure(&configuration)
         let environment = RecorderEnvironment(
             makeCapture: { capture },
             writerFactory: writerFactory,

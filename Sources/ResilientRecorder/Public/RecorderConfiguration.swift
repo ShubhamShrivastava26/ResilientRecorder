@@ -43,6 +43,24 @@ public struct RecorderConfiguration: Sendable, Equatable {
     /// session must allow recording before you call ``ResilientRecorder/start()``.
     public var managesAudioSession: Bool
 
+    /// Free disk space, in bytes, the recorder keeps in reserve, or `nil` for no check.
+    ///
+    /// ``ResilientRecorder/start(metadata:)`` throws ``RecorderError/insufficientDiskSpace``
+    /// when there's less. While recording, space is checked each time a chunk is saved; if it
+    /// runs low, the recorder sends `.error(.insufficientDiskSpace)` and stops cleanly, keeping
+    /// every chunk saved so far.
+    public var minimumFreeDiskSpace: Int64?
+
+    /// The longest a session may run, in seconds, or `nil` for no limit. When it's reached the
+    /// recorder sends `.limitReached(.duration)` and stops. The session can run over by up to
+    /// one audio buffer.
+    public var maximumDuration: TimeInterval?
+
+    /// The most disk space a session's chunks may use, in bytes, or `nil` for no limit.
+    /// Checked as each chunk is saved; when it's reached the recorder sends
+    /// `.limitReached(.size)` and stops.
+    public var maximumSize: Int64?
+
     public init(
         chunkDuration: TimeInterval = 15,
         audioFormat: AudioFormat = .default,
@@ -50,7 +68,10 @@ public struct RecorderConfiguration: Sendable, Equatable {
         resumesAfterInterruption: Bool = true,
         levelUpdateInterval: TimeInterval = 0.05,
         fileProtection: FileProtection = .completeUntilFirstUserAuthentication,
-        managesAudioSession: Bool = true
+        managesAudioSession: Bool = true,
+        minimumFreeDiskSpace: Int64? = 100_000_000,
+        maximumDuration: TimeInterval? = nil,
+        maximumSize: Int64? = nil
     ) {
         self.chunkDuration = chunkDuration
         self.audioFormat = audioFormat
@@ -59,6 +80,9 @@ public struct RecorderConfiguration: Sendable, Equatable {
         self.levelUpdateInterval = levelUpdateInterval
         self.fileProtection = fileProtection
         self.managesAudioSession = managesAudioSession
+        self.minimumFreeDiskSpace = minimumFreeDiskSpace
+        self.maximumDuration = maximumDuration
+        self.maximumSize = maximumSize
     }
 
     func validate() throws(RecorderError) {
@@ -67,6 +91,15 @@ public struct RecorderConfiguration: Sendable, Equatable {
         }
         guard levelUpdateInterval > 0 else {
             throw .invalidConfiguration("levelUpdateInterval must be greater than zero.")
+        }
+        if let maximumDuration, maximumDuration <= 0 {
+            throw .invalidConfiguration("maximumDuration must be greater than zero.")
+        }
+        if let maximumSize, maximumSize <= 0 {
+            throw .invalidConfiguration("maximumSize must be greater than zero.")
+        }
+        if let minimumFreeDiskSpace, minimumFreeDiskSpace < 0 {
+            throw .invalidConfiguration("minimumFreeDiskSpace can't be negative.")
         }
         try audioFormat.validate()
     }

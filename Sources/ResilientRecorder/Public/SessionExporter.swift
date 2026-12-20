@@ -11,8 +11,15 @@ public struct SessionExporter: Sendable {
 
     /// Writes all of the session's chunks, in order, to `destination` and returns it.
     /// An existing file at `destination` is replaced.
+    ///
+    /// - Parameter progress: Called about ten times a second with a value from 0 to 1, and
+    ///   with 1 when the file is done. It may be called from any thread.
     @discardableResult
-    public func export(_ session: RecordingSession, to destination: URL) async throws -> URL {
+    public func export(
+        _ session: RecordingSession,
+        to destination: URL,
+        progress: (@Sendable (Double) -> Void)? = nil
+    ) async throws -> URL {
         guard !session.chunks.isEmpty else {
             throw RecorderError.exportFailed("The session has no saved chunks.")
         }
@@ -43,6 +50,28 @@ public struct SessionExporter: Sendable {
             throw RecorderError.exportFailed("Couldn't create an export session.")
         }
 
+        let box = UncheckedSendableBox(exportSession)
+        try await withThrowingTaskGroup(of: Void.self) { group in
+            group.addTask {
+                try await Self.run(box.value, to: destination)
+            }
+            if let progress {
+                group.addTask {
+                    while !Task.isCancelled {
+                        progress(Double(box.value.progress))
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                }
+            }
+            // The export finishes first; the progress poller only stops when cancelled.
+            _ = try await group.next()
+            group.cancelAll()
+        }
+        progress?(1)
+        return destination
+    }
+
+    private static func run(_ exportSession: AVAssetExportSession, to destination: URL) async throws {
         if #available(iOS 18.0, macOS 15.0, *) {
             do {
                 try await exportSession.export(to: destination, as: .m4a)
@@ -57,6 +86,12 @@ public struct SessionExporter: Sendable {
                 throw RecorderError.exportFailed(exportSession.error?.localizedDescription ?? "Unknown error.")
             }
         }
-        return destination
     }
+}
+
+/// Lets the export session be read from the progress poller. `AVAssetExportSession` is safe
+/// to read `progress` from any thread.
+private final class UncheckedSendableBox<Value>: @unchecked Sendable {
+    let value: Value
+    init(_ value: Value) { self.value = value }
 }
