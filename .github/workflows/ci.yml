@@ -115,4 +115,4 @@ jobs:
             -destination "generic/platform=macOS" \
             -derivedDataPath .build/docs \
             | tee docs.log | grep -E "error:|warning:|\*\*" || true
-          grep -q "\*\* BUILD SUCCEEDED \*\*" docs.log
+          grep -q "\*\* BUILD DOCUMENTATION SUCCEEDED \*\*" docs.log

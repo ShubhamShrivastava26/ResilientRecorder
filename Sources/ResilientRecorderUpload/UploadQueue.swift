@@ -97,7 +97,7 @@ public actor UploadQueue {
         })
     }
 
-    /// Queues one chunk, for example from a session that ``RecoveryManager`` recovered. A chunk
+    /// Queues one chunk, for example from a session that `RecoveryManager` recovered. A chunk
     /// that's already queued is ignored.
     public func enqueue(_ chunk: Chunk) throws {
         try loadIfNeeded()
