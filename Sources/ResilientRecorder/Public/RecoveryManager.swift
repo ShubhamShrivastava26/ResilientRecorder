@@ -60,10 +60,14 @@ public struct RecoveryManager: Sendable {
         guard fileSystem.fileExists(at: layout.sessionsDirectory) else { return [] }
 
         var sessions: [RecordingSession] = []
-        for directory in try fileSystem.contentsOfDirectory(at: layout.sessionsDirectory) {
-            guard let id = RecordingSession.ID(uuidString: directory.lastPathComponent),
-                  !registry.contains(id),
-                  let manifest = try? store.read(in: directory),
+        for entry in try fileSystem.contentsOfDirectory(at: layout.sessionsDirectory) {
+            guard let id = RecordingSession.ID(uuidString: entry.lastPathComponent),
+                  !registry.contains(id)
+            else { continue }
+            // Build the path from the ID, as recover(_:) and discard(_:) do, so the same
+            // session always has the same URLs.
+            let directory = layout.directory(for: id)
+            guard let manifest = try? store.read(in: directory),
                   manifest.status == .recording
             else { continue }
             let reconciled = try reconcile(manifest, in: directory)
