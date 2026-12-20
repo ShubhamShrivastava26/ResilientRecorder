@@ -131,3 +131,28 @@ struct RecorderHarness {
         try FileManager.default.contentsOfDirectory(atPath: sessionDirectory(id).path(percentEncoded: false)).sorted()
     }
 }
+
+extension RecorderHarness {
+    /// A recovery manager for the same folder, as a fresh app launch would create it: with its
+    /// own registry, so it doesn't know about this process's recorder.
+    func recoveryAfterRelaunch(inspector: any AudioFileInspecting = FakeAudioFileInspector()) -> RecoveryManager {
+        RecoveryManager(
+            storageDirectory: directory.url,
+            fileSystem: LocalFileSystem(),
+            inspector: inspector,
+            registry: ActiveSessionRegistry(),
+            now: { Date() }
+        )
+    }
+
+    /// A recovery manager in the same process as the recorder.
+    func recoveryInSameProcess() -> RecoveryManager {
+        RecoveryManager(
+            storageDirectory: directory.url,
+            fileSystem: LocalFileSystem(),
+            inspector: FakeAudioFileInspector(),
+            registry: registry,
+            now: { Date() }
+        )
+    }
+}

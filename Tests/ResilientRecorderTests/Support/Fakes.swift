@@ -194,3 +194,11 @@ final class FlakyFileSystem: FileSystem, @unchecked Sendable {
     func sizeOfItem(at url: URL) throws -> Int64 { try base.sizeOfItem(at: url) }
     func setProtection(_ protection: FileProtection, at url: URL) throws {}
 }
+
+/// Reads the files `FakeChunkWriter` makes. Unclosed (empty) files are unreadable.
+struct FakeAudioFileInspector: AudioFileInspecting {
+    func duration(ofFileAt url: URL) -> TimeInterval? {
+        guard let file = FakeAudioFile.read(url), file.frames > 0 else { return nil }
+        return file.duration
+    }
+}
