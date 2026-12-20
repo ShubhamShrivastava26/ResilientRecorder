@@ -9,6 +9,7 @@ final class FakeAudioCapture: AudioCapturing, @unchecked Sendable {
 
     private let lock = NSLock()
     private var handler: (@Sendable (AVAudioPCMBuffer) -> Void)?
+    private var configurationChangeHandler: (@Sendable () -> Void)?
     private var starts = 0
 
     init(sampleRate: Double = 48_000, channels: AVAudioChannelCount = 1) {
@@ -20,16 +21,34 @@ final class FakeAudioCapture: AudioCapturing, @unchecked Sendable {
 
     func inputFormat() throws -> AVAudioFormat { format }
 
-    func start(_ handler: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
+    func start(
+        _ handler: @escaping @Sendable (AVAudioPCMBuffer) -> Void,
+        onConfigurationChange: @escaping @Sendable () -> Void
+    ) throws {
         try lock.withLock {
             if let startError { throw startError }
             self.handler = handler
+            self.configurationChangeHandler = onConfigurationChange
             starts += 1
         }
     }
 
     func stop() {
-        lock.withLock { handler = nil }
+        lock.withLock {
+            handler = nil
+            configurationChangeHandler = nil
+        }
+    }
+
+    /// Behaves like `AVAudioEngine` when the hardware changes: stops, then notifies.
+    func simulateConfigurationChange() {
+        let notify = lock.withLock {
+            let notify = configurationChangeHandler
+            handler = nil
+            configurationChangeHandler = nil
+            return notify
+        }
+        notify?()
     }
 
     /// Delivers `seconds` of audio in buffers of `bufferFrames`, synchronously.
@@ -139,6 +158,7 @@ struct FakePermission: MicrophonePermission {
 }
 
 final class FakeAudioSession: AudioSessionControlling, @unchecked Sendable {
+    private let hub = Broadcaster<AudioSessionEvent>(bufferingPolicy: .unbounded)
     private let lock = NSLock()
     private var activations = 0
     private var deactivations = 0
@@ -146,8 +166,14 @@ final class FakeAudioSession: AudioSessionControlling, @unchecked Sendable {
     var activationCount: Int { lock.withLock { activations } }
     var deactivationCount: Int { lock.withLock { deactivations } }
 
+    var listenerCount: Int { hub.subscriberCount }
+    var events: AsyncStream<AudioSessionEvent> { hub.stream() }
+
     func activate() throws { lock.withLock { activations += 1 } }
     func deactivate() { lock.withLock { deactivations += 1 } }
+
+    /// Delivers an event as the system would.
+    func send(_ event: AudioSessionEvent) { hub.yield(event) }
 }
 
 /// Wraps the real file system and fails chosen operations.

@@ -31,9 +31,14 @@ public actor ResilientRecorder {
     private let levelHub = Broadcaster<AudioLevel>(bufferingPolicy: .bufferingNewest(1))
 
     private var active: ActiveRecording?
-    /// Set while `start`, `pause` or `stop` is suspended, so overlapping calls are rejected
-    /// instead of interleaving.
+    /// Set while `start`, `pause`, `stop` or an interruption is suspended, so overlapping
+    /// calls are rejected instead of interleaving.
     private var isTransitioning = false
+    /// Watches the audio session for interruptions and route changes while a session is open.
+    private var sessionObserver: Task<Void, Never>?
+    /// Bumped each time capture starts, so a hardware-change callback from an old capture is
+    /// ignored.
+    private var captureGeneration = 0
 
     public init(configuration: RecorderConfiguration = RecorderConfiguration()) {
         self.init(configuration: configuration, environment: .live())
@@ -46,6 +51,7 @@ public actor ResilientRecorder {
     }
 
     deinit {
+        sessionObserver?.cancel()
         eventHub.finish()
         levelHub.finish()
     }
@@ -120,6 +126,7 @@ public actor ResilientRecorder {
         }
 
         state = .recording
+        startObservingAudioSession()
         eventHub.yield(.started(id))
         return id
     }
@@ -140,12 +147,7 @@ public actor ResilientRecorder {
         guard state == .paused || state == .interrupted, !isTransitioning else {
             throw RecorderError.notPaused
         }
-        if configuration.managesAudioSession {
-            try environment.audioSession.activate()
-        }
-        try beginCapture()
-        state = .recording
-        eventHub.yield(.resumed)
+        try resumeCapture()
     }
 
     /// Saves the chunk in progress, marks the session finished and returns it.
@@ -167,6 +169,8 @@ public actor ResilientRecorder {
         }
 
         active = nil
+        sessionObserver?.cancel()
+        sessionObserver = nil
         environment.registry.unregister(recording.manifest.id)
         if configuration.managesAudioSession { environment.audioSession.deactivate() }
         state = .idle
@@ -226,9 +230,13 @@ public actor ResilientRecorder {
             }
         }
 
+        captureGeneration += 1
+        let generation = captureGeneration
         do {
             try capture.start { buffer in
                 pipeline.process(buffer)
+            } onConfigurationChange: { [weak self] in
+                Task { await self?.handleConfigurationChange(generation: generation) }
             }
         } catch {
             continuation.finish()
@@ -271,6 +279,96 @@ public actor ResilientRecorder {
         await consumer?.value
         if let lastChunk {
             record(lastChunk)
+        }
+    }
+
+    private func resumeCapture() throws {
+        if configuration.managesAudioSession {
+            try environment.audioSession.activate()
+        }
+        try beginCapture()
+        state = .recording
+        eventHub.yield(.resumed)
+    }
+
+    // MARK: - Interruptions
+
+    private func startObservingAudioSession() {
+        sessionObserver?.cancel()
+        let events = environment.audioSession.events
+        sessionObserver = Task { [weak self] in
+            for await event in events {
+                await self?.handleAudioSessionEvent(event)
+            }
+        }
+    }
+
+    private func handleAudioSessionEvent(_ event: AudioSessionEvent) async {
+        guard active != nil, !isTransitioning else { return }
+        switch event {
+        case .interruptionBegan:
+            // iOS has already stopped the engine. Save what was recorded so far.
+            guard state == .recording else { return }
+            await interrupt(.audioSessionInterrupted)
+
+        case .interruptionEnded(let shouldResume):
+            guard state == .interrupted, shouldResume, configuration.resumesAfterInterruption else { return }
+            resumeAfterInterruption()
+
+        case .routeChanged(let change):
+            // The engine reports the hardware change separately and capture restarts there.
+            eventHub.yield(.routeChanged(change))
+
+        case .mediaServicesReset:
+            // Every audio object is now invalid. Save what we can, then rebuild with a new
+            // engine.
+            if state == .recording {
+                await interrupt(.mediaServicesReset)
+            } else {
+                eventHub.yield(.interrupted(.mediaServicesReset))
+            }
+            if state == .interrupted, configuration.resumesAfterInterruption {
+                resumeAfterInterruption()
+            }
+        }
+    }
+
+    private func interrupt(_ reason: InterruptionReason) async {
+        isTransitioning = true
+        defer { isTransitioning = false }
+        await endCapture()
+        state = .interrupted
+        eventHub.yield(.interrupted(reason))
+    }
+
+    private func resumeAfterInterruption() {
+        do {
+            try resumeCapture()
+        } catch {
+            // Stay interrupted; the app can call resume() later.
+            eventHub.yield(.error(RecorderError.wrap(error, as: RecorderError.engineFailed)))
+        }
+    }
+
+    /// The audio hardware changed, for example AirPods connected or the default input device
+    /// changed. The engine has stopped, and the input format may be different, so the chunk in
+    /// progress is closed and capture restarts in a new chunk.
+    private func handleConfigurationChange(generation: Int) async {
+        guard generation == captureGeneration, state == .recording, !isTransitioning else { return }
+        isTransitioning = true
+        defer { isTransitioning = false }
+
+        await endCapture()
+        do {
+            try beginCapture()
+            #if os(macOS)
+            // On iOS the audio session already reported the route change.
+            eventHub.yield(.routeChanged(.configurationChanged))
+            #endif
+        } catch {
+            // No usable input right now, for example the only microphone was unplugged.
+            state = .interrupted
+            eventHub.yield(.error(RecorderError.wrap(error, as: RecorderError.engineFailed)))
         }
     }
 
