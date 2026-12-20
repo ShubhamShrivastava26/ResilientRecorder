@@ -4,16 +4,26 @@
 final class EngineAudioCapture: AudioCapturing, @unchecked Sendable {
     static let bufferSize: AVAudioFrameCount = 4096
 
-    // `engine` and `isRunning` are only touched with `lock` held.
+    // Everything below is only touched with `lock` held.
     private let lock = NSLock()
     private let engine = AVAudioEngine()
     private var isRunning = false
+    private var configurationObserver: (any NSObjectProtocol)?
+
+    deinit {
+        if let configurationObserver {
+            NotificationCenter.default.removeObserver(configurationObserver)
+        }
+    }
 
     func inputFormat() throws -> AVAudioFormat {
         try lock.withLock { try validInputFormat() }
     }
 
-    func start(_ handler: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws {
+    func start(
+        _ handler: @escaping @Sendable (AVAudioPCMBuffer) -> Void,
+        onConfigurationChange: @escaping @Sendable () -> Void
+    ) throws {
         try lock.withLock {
             guard !isRunning else { return }
             let format = try validInputFormat()
@@ -30,11 +40,24 @@ final class EngineAudioCapture: AudioCapturing, @unchecked Sendable {
                 throw RecorderError.engineFailed(error.localizedDescription)
             }
             isRunning = true
+
+            // The engine stops itself when the hardware changes; the recorder restarts it.
+            configurationObserver = NotificationCenter.default.addObserver(
+                forName: .AVAudioEngineConfigurationChange,
+                object: engine,
+                queue: nil
+            ) { _ in
+                onConfigurationChange()
+            }
         }
     }
 
     func stop() {
         lock.withLock {
+            if let configurationObserver {
+                NotificationCenter.default.removeObserver(configurationObserver)
+                self.configurationObserver = nil
+            }
             guard isRunning else { return }
             engine.inputNode.removeTap(onBus: 0)
             engine.stop()

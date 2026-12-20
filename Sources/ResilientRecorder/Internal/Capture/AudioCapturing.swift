@@ -7,7 +7,14 @@ protocol AudioCapturing: AnyObject, Sendable {
     func inputFormat() throws -> AVAudioFormat
 
     /// Starts delivering buffers to `handler`, on a thread the capture chooses.
-    func start(_ handler: @escaping @Sendable (AVAudioPCMBuffer) -> Void) throws
+    ///
+    /// `onConfigurationChange` runs when the audio hardware changes under the capture, for
+    /// example when a headset is connected or the default input device changes. The capture
+    /// has stopped by then and must be restarted.
+    func start(
+        _ handler: @escaping @Sendable (AVAudioPCMBuffer) -> Void,
+        onConfigurationChange: @escaping @Sendable () -> Void
+    ) throws
 
     /// Stops delivering buffers. Safe to call more than once.
     func stop()
